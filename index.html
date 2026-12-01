@@ -744,8 +744,22 @@ body.on-series #foot .fl,body.on-series #foot .zoom{visibility:hidden}
  <div class="srow"><label class="sw"><input type="checkbox" id="auto" checked><span></span>Auto ideas</label></div>
  <div class="srow delay"><label for="nfs">Card text</label><input type="range" id="nfs" min="11" max="24" step="1" value="15"><output id="nfsOut">15px</output></div>
  <div class="srow delay"><label for="gfs">Group titles</label><input type="range" id="gfs" min="11" max="30" step="1" value="14"><output id="gfsOut">14px</output></div>
+ <div id="apiSet" hidden>
+  <h3>Claude</h3>
+  <div class="store">
+   <label class="field">Anthropic API key<input id="akIn" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
+   <div class="brow2"><button class="btn" id="akSave">Save key</button><button class="btn" id="akClear">Remove</button></div>
+   <div class="drow"><span id="akStat" role="status"></span></div>
+   <p class="bnote">Stored only in this browser. Requests go straight from your browser to Anthropic and are billed to this key. Create one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>.</p>
+  </div>
+ </div>
  <h3>Storage</h3>
  <div class="store">
+  <div id="gcSet" hidden>
+   <label class="field">Google OAuth client ID<input id="gcIn" autocomplete="off" spellcheck="false" placeholder="….apps.googleusercontent.com"></label>
+   <div class="brow2"><button class="btn" id="gcSave">Save client ID</button></div>
+   <p class="bnote">Used to sign in to Google Drive. Branchwork can only see the files it creates there.</p>
+  </div>
   <label class="sw"><input type="checkbox" id="driveAuto"><span></span>Save boards to Google Drive</label>
   <div class="drow"><span id="driveStat">Checking Google Drive…</span></div>
   <div class="brow2"><button class="btn" id="driveSave">Save now</button><button class="btn" id="driveOpen">Open from Drive</button></div>
@@ -793,6 +807,94 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Math.random().toString(36).slice(2,10);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* ---------- standalone host: talks to Anthropic and Google Drive directly when Branchwork isn't running inside Claude ---------- */
+const inClaude=()=>!!(window.claude&&window.claude.use);
+const AKEY='branchwork-anthropic-key',GKEY='branchwork-google-client-id',GTOK='branchwork-google-token',DRIVE_NAME='Google Drive';
+const DEFAULT_GOOGLE_CLIENT_ID='';
+const hls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{v==null||v===''?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
+const apiKey=()=>(hls.get(AKEY)||'').trim();
+const gClientId=()=>(hls.get(GKEY)||DEFAULT_GOOGLE_CLIENT_ID||'').trim();
+const needClaude=()=>inClaude()?'open this page on claude.ai':'add your Anthropic API key in Settings';
+const capF=t=>t.charAt(0).toUpperCase()+t.slice(1);
+function hostUse(name){
+ if(inClaude())return window.claude.use(name);
+ if(name==='sample')return apiKey()?Promise.resolve(directSample()):Promise.reject({code:'offline'});
+ if(name==='downloads')return Promise.resolve({save:async({filename,data})=>{const b=data instanceof Blob?data:new Blob([data],{type:'application/octet-stream'});const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000)}});
+ if(name==='mcp')return gClientId()?Promise.resolve(directDrive()):Promise.reject({code:'offline'});
+ return Promise.reject({code:'offline'});
+}
+const blobB64=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(b)});
+function directSample(){
+ const smp=async(prompt,opts={})=>{
+  const key=apiKey();if(!key)throw{code:'offline'};
+  const content=[];
+  for(const b of opts.images||[]){const t=/^image\/(png|jpeg|gif|webp)$/.test(b.type)?b.type:'image/png';content.push({type:'image',source:{type:'base64',media_type:t,data:await blobB64(b)}})}
+  content.push({type:'text',text:String(prompt)});
+  const model=opts.model||'claude-haiku-5-5';
+  let res;
+  try{res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',signal:opts.signal,headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model,max_tokens:opts.maxTokens||16000,stream:true,messages:[{role:'user',content}]})})}
+  catch(e){if(e&&e.name==='AbortError')throw e;throw{code:'network',message:'could not reach api.anthropic.com'}}
+  if(!res.ok){let m='';try{const j=await res.json();m=j&&j.error&&j.error.message||''}catch(e){}
+   throw{code:res.status===401||res.status===403?'bad_key':res.status===429||res.status===529?'rate_limited':'api_error',message:res.status===401?'the API key was rejected':m||('HTTP '+res.status)}}
+  const rd=res.body.getReader(),dec=new TextDecoder();let buf='',text='';
+  for(;;){
+   const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
+   let i;while((i=buf.indexOf('\n\n'))>=0){
+    const ev=buf.slice(0,i);buf=buf.slice(i+2);
+    const line=ev.split('\n').find(l=>l.startsWith('data:'));if(!line)continue;
+    let d;try{d=JSON.parse(line.slice(5))}catch(e){continue}
+    if(d.type==='content_block_delta'&&d.delta&&d.delta.type==='text_delta'){text+=d.delta.text;if(opts.onText)opts.onText({text})}
+    else if(d.type==='error')throw{code:d.error&&d.error.type==='overloaded_error'?'rate_limited':'api_error',message:d.error&&d.error.message||'the response stream failed'};
+   }
+  }
+  return{text,modelApplied:model};
+ };
+ smp.limits=async()=>({images:true});
+ return smp;
+}
+let gTok=null;
+try{const t=JSON.parse(sessionStorage.getItem(GTOK)||'null');if(t&&t.exp>Date.now()+60000)gTok=t}catch(e){}
+const gHasToken=()=>!!(gTok&&gTok.exp>Date.now()+60000);
+function gLoad(){return gLoad.p=gLoad.p||new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';sc.async=true;sc.onload=res;sc.onerror=()=>{gLoad.p=null;rej({code:'server_unavailable'})};document.head.append(sc)})}
+async function gToken(){
+ if(gHasToken())return gTok.v;
+ await gLoad();
+ return new Promise((res,rej)=>{
+  const tc=google.accounts.oauth2.initTokenClient({client_id:gClientId(),scope:'https://www.googleapis.com/auth/drive.file',
+   callback:r=>{if(r.error)return rej({code:'needs_signin',message:r.error_description||r.error});gTok={v:r.access_token,exp:Date.now()+(Number(r.expires_in)||3600)*1000};try{sessionStorage.setItem(GTOK,JSON.stringify(gTok))}catch(e){}res(gTok.v)},
+   error_callback:e=>rej({code:'needs_signin',message:e&&e.type==='popup_failed_to_open'?'the Google sign-in window was blocked':'Google sign-in was closed'})});
+  tc.requestAccessToken({prompt:''});
+ });
+}
+async function gjson(url,init={}){
+ const tok=await gToken();
+ const res=await fetch(url,{...init,headers:{...(init.headers||{}),Authorization:'Bearer '+tok}});
+ if(res.status===401){gTok=null;try{sessionStorage.removeItem(GTOK)}catch(e){}throw{code:'needs_signin',message:'Google sign-in expired'}}
+ const txt=await res.text();
+ if(!res.ok){let m='';try{m=JSON.parse(txt).error.message}catch(e){}throw{code:'tool_error',message:(res.status===404?'not found: ':'')+(m||('HTTP '+res.status))}}
+ try{return JSON.parse(txt)}catch(e){return txt}
+}
+const gq=q=>String(q).replace(/\btitle\s*=/g,'name =').replace(/parentId\s*=\s*'([^']+)'/g,"'$1' in parents").replace(/owner\s*=\s*'me'/g,"'me' in owners");
+function directDrive(){
+ const API='https://www.googleapis.com/drive/v3/files';
+ const tools={
+  search_files:async i=>{const q=new URLSearchParams({q:gq(i.query||''),pageSize:String(i.pageSize||30),fields:'files(id,name,modifiedTime)',spaces:'drive'});if(i.orderBy)q.set('orderBy',i.orderBy);const j=await gjson(API+'?'+q);return{files:(j.files||[]).map(f=>({id:f.id,title:f.name,modifiedTime:f.modifiedTime}))}},
+  create_file:async i=>{
+   const meta={name:i.title,mimeType:i.contentMimeType||i.mimeType||'application/json'};if(i.parentId)meta.parents=[i.parentId];
+   if(meta.mimeType==='application/vnd.google-apps.folder')return gjson(API+'?fields=id',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(meta)});
+   const data=i.textContent!=null?new Blob([i.textContent],{type:meta.mimeType}):(i.base64Content&&i.base64Content.$file?i.base64Content.$file.data:new Blob([],{type:meta.mimeType}));
+   const fd=new FormData();fd.append('metadata',new Blob([JSON.stringify(meta)],{type:'application/json'}));fd.append('file',data);
+   return gjson('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',body:fd});
+  },
+  download_file_content:async i=>gjson(API+'/'+encodeURIComponent(i.fileId)+'?alt=media'),
+  trash_file:async i=>gjson(API+'/'+encodeURIComponent(i.fileId)+'?fields=id',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({trashed:true})})
+ };
+ return{
+  listTools:async()=>({fileArgs:true,servers:[{server:DRIVE_NAME,authStatus:'ok'}]}),
+  callTool:async(server,tool,input)=>{if(!tools[tool])throw{code:'tool_error',message:'unsupported action '+tool};return tools[tool](input||{})}
+ };
+}
 const KEY='brainstorm-mapper-v1',VIS=5,ASK=7,NEUTRAL='#efece3';
 const PAL=['#ffe58f','#ffc4d8','#bcdcff','#bfeccb','#dccfff','#ffd2ac','#b3ebe4','#f6c7bf','#e2f1a3','#e6d9c4'];
 const BULB='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V16h8v-1.3A7 7 0 0 0 12 2z"/></svg>';
@@ -891,7 +993,7 @@ function groupOf(n){const s=(S.sections||[]).find(x=>x.key&&(x.ids||[]).includes
 
 /* ---------- ideas ---------- */
 function sampler(){
- if(!sampler.p)sampler.p=(window.claude&&claude.use)?claude.use('sample').catch(()=>null):Promise.resolve(null);
+ if(!sampler.p)sampler.p=hostUse('sample').catch(()=>null);
  return sampler.p;
 }
 function attSummary(a){
@@ -952,7 +1054,7 @@ async function fetchIdeas(n){
   const ma=txt.match(/\[[\s\S]*\]/);return clean(ma?JSON.parse(ma[0]):[]);
  }catch(e){
   if(e&&e.code==='not_granted'){setStatus(false);setHealth('down','Claude is not allowed for this page');sampler.p=Promise.resolve(null);toast('Claude suggestions are off for this page, so offline ideas are shown.');return clean(offline(n))}
-  toast(e&&e.code==='rate_limited'?'Too many requests just now. Try Ideas again in a moment.':'Could not get ideas. Try Ideas again.');
+  toast(e&&e.code==='rate_limited'?'Too many requests just now. Try Ideas again in a moment.':e&&e.code==='bad_key'?'Your Anthropic API key was rejected. Check it in Settings.':'Could not get ideas. Try Ideas again.');
   return{ideas:[],self:null};
  }
 }
@@ -1818,7 +1920,7 @@ function briefEditor(el,store){
    const d=await enhance(kind,store.topic(),src,imgs,n=>{const s=view.querySelector('.bwriting small');if(s)s.textContent=n+' characters'});
    prev=before;store.setDoc(d);st.textContent='Answer the questions, then update the brief with your answers.';
   }catch(err){
-   st.textContent=err&&err.code==='offline'?'Enhancing needs Claude; open this page on claude.ai.':err&&err.code==='no_images'?'Images were added; this model cannot read images here.':err&&err.code==='not_granted'?'Claude is not allowed for this page.':err&&err.code==='rate_limited'?'Too many requests; try again shortly.':err&&err.code==='parse'?'Claude’s answer could not be read. Try again.':'Could not enhance. Try again.';
+   st.textContent=err&&err.code==='offline'?'Enhancing needs Claude; '+needClaude()+'.':err&&err.code==='no_images'?'Images were added; this model cannot read images here.':err&&err.code==='bad_key'?'Your Anthropic API key was rejected. Check it in Settings.':err&&err.code==='not_granted'?'Claude is not allowed for this page.':err&&err.code==='rate_limited'?'Too many requests; try again shortly.':err&&err.code==='parse'?'Claude’s answer could not be read. Try again.':'Could not enhance. Try again.';
   }finally{busy=false;editing=null;bar.querySelectorAll('button').forEach(x=>x.disabled=false);draw()}
  });
  draw();
@@ -2169,11 +2271,11 @@ function setHealth(state,note){
  const tip=label+(health.note?': '+health.note:'');w.title=tip;$('#mStat').textContent=tip;
  if(state==='down'&&prev!=='down'&&prev!=='connecting')toast(tip);
 }
-function setStatus(on){online=on;setHealth(on?'ok':'down',on?'':'open this page on claude.ai for Claude’s suggestions; simple offline ideas are shown meanwhile')}
+function setStatus(on){online=on;setHealth(on?'ok':'down',on?'':needClaude()+' for Claude’s suggestions; simple offline ideas are shown meanwhile')}
 function track(ok,err){
  if(health.state==='down'&&online===false)return;
  health.recent=[...health.recent,ok].slice(-6);health.fails=ok?0:health.fails+1;
- const why=err?(err.code==='rate_limited'?'rate limited, retry shortly':err.code==='not_granted'?'not allowed for this page':String(err.message||err.code||'request failed').slice(0,80)):'';
+ const why=err?(err.code==='rate_limited'?'rate limited, retry shortly':err.code==='not_granted'?'not allowed for this page':err.code==='bad_key'?'API key rejected; check it in Settings':String(err.message||err.code||'request failed').slice(0,80)):'';
  if(health.fails>=3)setHealth('down',why||'several requests failed in a row');
  else if(health.recent.includes(false))setHealth('warn',ok?'a recent request failed; working again':why);
  else setHealth('ok','');
@@ -2266,7 +2368,7 @@ addEventListener('pointerdown',e=>{if(narrow()&&!$('#boards').hidden&&!e.target.
 
 /* ---------- storage: Google Drive (through the viewer's connector) and local files ---------- */
 const DRIVE='Google Drive',FOLDER_KEY='branchwork-drive-folder',AUTO_KEY='branchwork-drive-auto';
-const mcpP=()=>(mcpP.p=mcpP.p||((window.claude&&claude.use)?claude.use('mcp').catch(()=>null):Promise.resolve(null)));
+const mcpP=()=>(mcpP.p=mcpP.p||hostUse('mcp').catch(()=>null));
 async function dcall(tool,input){
  const m=await mcpP();if(!m)throw{code:'offline'};
  const r=await m.callTool(DRIVE,tool,input,{cache:false});
@@ -2274,7 +2376,8 @@ async function dcall(tool,input){
 }
 function driveErr(e){
  const c=e&&e.code;
- return c==='offline'?'Open Branchwork on claude.ai to use Google Drive.':
+ return c==='offline'?(inClaude()?'Open Branchwork on claude.ai to use Google Drive.':'Add a Google client ID in Settings to use Google Drive.'):
+  c==='needs_signin'?'Sign in to Google Drive: click Save'+(e.message?' ('+String(e.message).slice(0,60)+')':'')+'.':
   c==='needs_reauth'?'Reconnect Google Drive in claude.ai Settings → Connectors.':
   c==='server_not_connected'?'Add Google Drive in claude.ai Settings → Connectors.':
   c==='selection_required'?'Choose which Google Drive to use when claude.ai asks.':
@@ -2292,7 +2395,7 @@ const IC_SYNCING='<svg class="spin" width="16" height="16" viewBox="0 0 24 24" f
 function updSaveBtn(bad){
  const b=$('#saveTop');if(!b)return;
  if(!driveOn){b.innerHTML=IC_DISK+'Export';b.title='Export this board as a file';b.classList.remove('warn');return}
- const st=driveBusy?'Saving…':bad?'Retry save':driveDirty?'Save':'Saved';
+ const st=driveBusy?'Saving…':bad?'Retry save':(!inClaude()&&!gHasToken())?'Sign in':driveDirty?'Save':'Saved';
  b.innerHTML=(driveBusy?IC_SYNCING:IC_SYNC)+st;b.classList.toggle('warn',!!bad);
  b.title=bad?'Saving to Google Drive failed. Click to try again.':'Auto-saves to Google Drive. Click to save now.';
 }
@@ -2311,7 +2414,8 @@ async function driveFolder(){
 const packBoard=()=>JSON.stringify({app:'branchwork',version:1,id:curId,savedAt:Date.now(),board:JSON.parse(JSON.stringify(S,(k,v)=>k==='_born'||k==='_fam'||k==='driveId'?undefined:v))});
 let driveBusy=false,driveDirty=false,driveT=null,driveOn=false;
 async function saveToDrive(auto){
- if(driveBusy)return;driveBusy=true;setDriveStat('Saving to Drive…');updSaveBtn();
+ if(driveBusy)return;
+ if(auto&&!inClaude()&&!gHasToken()){setDriveStat('Click Save to sign in to Google Drive',true);return}driveBusy=true;setDriveStat('Saving to Drive…');updSaveBtn();
  const board=S,bid=curId,json=packBoard(),topic=S.topic;
  try{
   const folder=await driveFolder();
@@ -2378,14 +2482,14 @@ function importBoard(j,driveId){
 }
 async function exportFile(){
  const name=`${(S.topic||'brainstorm').replace(/[\\/:*?"<>|]/g,' ').slice(0,60)}.branchwork.json`,data=packBoard();
- const d=await ((window.claude&&claude.use)?claude.use('downloads').catch(()=>null):null);
+ const d=await (hostUse('downloads').catch(()=>null));
  if(d){try{await d.save({filename:name,data});toast('Board exported.');return}catch(e){toast('Export was cancelled or blocked.');return}}
  try{await navigator.clipboard.writeText(data);toast('Downloads aren’t available here, so the board was copied to your clipboard as JSON.')}catch(e){toast('Export isn’t available in this view.')}
 }
 $('#driveSave').addEventListener('click',()=>saveToDrive(false));
 $('#driveOpen').addEventListener('click',()=>{const ul=$('#driveList');if(ul.dataset.open==='1'){ul.dataset.open='0';ul.innerHTML='';return}ul.dataset.open='1';listDrive()});
 $('#driveList').addEventListener('click',e=>{const b=e.target.closest('[data-dopen]');if(b)openFromDrive(b.dataset.dopen)});
-$('#driveAuto').addEventListener('change',e=>{lsSet(AUTO_KEY,e.target.checked?'on':'off');driveOn=e.target.checked;storeNote();updSaveBtn();setDriveStat(driveOn?'Saving to Drive is on':'Drive is off; boards stay in this browser');if(driveOn)saveToDrive(true)});
+$('#driveAuto').addEventListener('change',e=>{lsSet(AUTO_KEY,e.target.checked?'on':'off');driveOn=e.target.checked;storeNote();updSaveBtn();setDriveStat(driveOn?'Saving to Drive is on':'Drive is off; boards stay in this browser');if(driveOn)saveToDrive(inClaude())});
 $('#expB').addEventListener('click',exportFile);
 $('#saveTop').addEventListener('click',()=>{if(driveOn){clearTimeout(driveT);saveToDrive(false)}else exportFile()});
 updSaveBtn();
@@ -2393,16 +2497,40 @@ $('#impB').addEventListener('click',async()=>{
  const f=await pickFile('.json,application/json');if(!f)return;
  try{const j=JSON.parse(await f.text());if(!j||!j.board||!j.board.notes)throw 0;importBoard(j)}catch(e){toast('That file isn’t a Branchwork board.')}
 });
-(async()=>{
+async function driveInit(){
  const m=await mcpP();const pref=lsGet(AUTO_KEY);
  const off=(why)=>{driveOn=false;updSaveBtn();$('#driveAuto').checked=false;$('#driveAuto').disabled=true;$('#driveSave').disabled=true;$('#driveOpen').disabled=true;setDriveStat(why);storeNote()};
- if(!m)return off('Google Drive is available when Branchwork is open on claude.ai. Saving in this browser.');
+ if(!m)return off(inClaude()?'Google Drive is available when Branchwork is open on claude.ai. Saving in this browser.':'Add a Google OAuth client ID above to save boards to Drive. Saving in this browser.');
+ ['#driveAuto','#driveSave','#driveOpen'].forEach(q=>$(q).disabled=false);
  let info=null;try{info=(await m.listTools(DRIVE)).servers.find(x=>x.server===DRIVE)}catch(e){}
  if(!info)return off('Google Drive isn’t connected. Add it in claude.ai Settings → Connectors. Saving in this browser.');
  if(info.authStatus==='needs_reauth'){off('Reconnect Google Drive in claude.ai Settings → Connectors. Saving in this browser.');return}
  driveOn=pref!=='off';$('#driveAuto').checked=driveOn;storeNote();updSaveBtn();
- setDriveStat(driveOn?(S.driveSaved?'On · last saved '+ago(S.driveSaved):'On · saves after your next change'):'Off · boards stay in this browser');
-})();
+ setDriveStat(driveOn?(!inClaude()&&!gHasToken()?'On · click Save to sign in to Google':S.driveSaved?'On · last saved '+ago(S.driveSaved):'On · saves after your next change'):'Off · boards stay in this browser');
+}
+driveInit();
+
+/* ---------- standalone settings: Anthropic API key and Google client ID ---------- */
+if(!inClaude()){
+ $('#apiSet').hidden=false;$('#gcSet').hidden=false;
+ $('#akIn').value=apiKey();$('#gcIn').value=hls.get(GKEY)||DEFAULT_GOOGLE_CLIENT_ID;
+ const akSt=$('#akStat');
+ $('#akSave').addEventListener('click',async()=>{
+  const k=$('#akIn').value.trim();if(!k){akSt.textContent='Paste a key first.';return}
+  akSt.textContent='Checking the key…';
+  try{await directSampleWith(k);hls.set(AKEY,k);sampler.p=null;const s=await sampler();setStatus(!!s);akSt.textContent='Key saved. Claude is connected.';health.fails=0}
+  catch(e){akSt.textContent=e&&e.code==='bad_key'?'Anthropic rejected that key.':'Could not check the key: '+String(e&&e.message||'request failed').slice(0,90)}
+ });
+ $('#akClear').addEventListener('click',()=>{hls.set(AKEY,null);$('#akIn').value='';sampler.p=null;setStatus(false);akSt.textContent='Key removed from this browser.'});
+ $('#gcSave').addEventListener('click',()=>{hls.set(GKEY,$('#gcIn').value.trim());gTok=null;try{sessionStorage.removeItem(GTOK)}catch(e){}mcpP.p=null;driveInit();toast(gClientId()?'Google client ID saved. Turn on Drive saving, then click Save to sign in.':'Google client ID removed.')});
+ if(!apiKey())setTimeout(()=>toast('Add your Anthropic API key in Settings to get Claude’s ideas.'),900);
+}
+async function directSampleWith(k){
+ const prev=hls.get(AKEY);hls.set(AKEY,k);
+ try{await directSample()('Reply with the word OK.',{model:'claude-haiku-5-5',maxTokens:5})}
+ finally{hls.set(AKEY,prev)}
+}
+
 
 /* ---------- board agent: freeform instructions ---------- */
 let agentBusy=null;
@@ -2430,7 +2558,7 @@ function boardContext(){
 async function runAgent(instr){
  const sp=curPage();if(sp)return iterateStruct(sp,instr);
  const smp=await sampler();
- if(!smp)return showAgent({reply:'Claude isn’t available here. Open Branchwork on claude.ai to give it instructions.',error:true});
+ if(!smp)return showAgent({reply:'Claude isn’t available here. '+capF(needClaude())+' to give it instructions.',error:true});
  const ctx=boardContext();
  const p=`You are the board agent inside Branchwork, a sticky-note brainstorming canvas. The person gives you an instruction about their board; carry it out by returning actions.
 
@@ -2503,7 +2631,7 @@ function openDoc(docId){
   if(a==='x')return closeModal();
   if(a==='del'){S.docs=S.docs.filter(x=>x.id!==docId);save();drawDocs();return closeModal()}
   if(a==='copy'){try{await navigator.clipboard.writeText(d.markdown);st.textContent='Copied as Markdown.'}catch(err){st.textContent='Copy isn’t allowed in this view.'}}
-  if(a==='md'){const dl=await ((window.claude&&claude.use)?claude.use('downloads').catch(()=>null):null);if(!dl){st.textContent='Downloads aren’t available here; use Copy.';return}try{await dl.save({filename:d.title.replace(/[\\/:*?"<>|]/g,' ').slice(0,80)+'.md',data:d.markdown});st.textContent='Downloaded.'}catch(err){st.textContent='Download was cancelled.'}}
+  if(a==='md'){const dl=await (hostUse('downloads').catch(()=>null));if(!dl){st.textContent='Downloads aren’t available here; use Copy.';return}try{await dl.save({filename:d.title.replace(/[\\/:*?"<>|]/g,' ').slice(0,80)+'.md',data:d.markdown});st.textContent='Downloaded.'}catch(err){st.textContent='Download was cancelled.'}}
   if(a==='drive'){st.textContent='Saving to Google Docs…';try{const folder=await driveFolder();let r;try{r=await dcall('create_file',{title:d.title,parentId:folder,textContent:d.markdown,contentMimeType:'text/markdown'})}catch(err){if(err&&err.code==='tool_error')r=await dcall('create_file',{title:d.title,parentId:folder,textContent:d.markdown,contentMimeType:'text/plain'});else throw err}
    const url=r&&r.viewUrl;st.innerHTML=url&&/^https:\/\//.test(url)?`Saved. <a href="${esc(url)}" target="_blank" rel="noopener">Open in Google Docs</a>`:'Saved to your Branchwork folder in Google Drive.'}catch(err){st.textContent=driveErr(err)}}
  };
@@ -2586,7 +2714,7 @@ function applyChunks(p,j,cr){
 }
 async function askAI(p,prompt,label,tier){
  const smp=await sampler();
- if(!smp){toast('Structured pages need Claude. Open Branchwork on claude.ai.');return null}
+ if(!smp){toast('Structured pages need Claude. '+capF(needClaude())+'.');return null}
  const model=S.model||'claude-haiku-5-5';
  p.busy=label;drawStruct(p);
  try{const r=await smp(prompt,{model,modelTier:tier||({'claude-haiku-5-5':'quick','claude-sonnet-5-5':'default','claude-opus-5-5':'complex'}[model]||'default'),cache:false,onText:({text})=>{const s=$('#seriesView .sbusy small');if(s)s.textContent=text.length+' characters'}});track(true);return r.text}
