@@ -15,6 +15,7 @@ import { $, esc, uid } from '../core/dom.js';
 import { curPage, drawPages, setPage, cardRefs, cleanSvg } from './pages.js';
 import { needClaude, capF } from '../services/host.js';
 import { toast, track } from '../ui/status.js';
+import { SPARK, gensHTML, addGen, genAction, initGenInputs } from './genCards.js';
 
 export const DEFAULT_PARTS = 'Core points\nIllustration\nBrainstorm cards';
 export const partType = n =>
@@ -64,7 +65,7 @@ function partsHelp(p) {
 }
 const chunkShape = p =>
   `{"reply":"one sentence on what you did","chunks":[{"title":"2 to 6 words","summary":"one sentence","parts":{${partsSpec(p)}}}]}`;
-function chunkText(p, cr) {
+export function chunkText(p, cr) {
   return p.chunks
     .map(
       (c, i) =>
@@ -134,6 +135,7 @@ export function applyChunks(p, j, cr) {
         title: String(c.title).slice(0, 80),
         summary: String(c.summary || '').slice(0, 300),
         parts,
+        ...(prev && prev.gens ? { gens: prev.gens } : {}),
       };
     });
   return true;
@@ -330,10 +332,13 @@ export function drawStruct(p) {
       ? `<div class="sbusy" role="status"><svg class="sprout" width="30" height="30" viewBox="0 0 34 34" aria-hidden="true"><path d="M17 32V16"/><path d="M17 20 8 11"/><path d="M17 17 27 8"/><circle cx="17" cy="13" r="4"/><circle cx="7" cy="9" r="3.5"/><circle cx="28" cy="7" r="3.5"/></svg><div><b>${esc(p.busy)}</b><small>0 characters</small></div></div>`
       : '') +
     (!p.chunks.length && !p.busy
-      ? `<div class="sempty"><p>Nothing here yet. Build it from the canvas, add a chunk yourself, or ask Claude below.</p><div class="srowacts"><button class="btn pri" data-s="rebuild">Build from the canvas</button><button class="btn" data-s="addchunk">+ Add chunk</button></div></div>`
+      ? `<div class="sempty"><p>Nothing here yet. Build it from the canvas, add a chunk yourself, or ask Claude below.</p><div class="srowacts"><button class="btn pri" data-s="rebuild">Build from the canvas</button><button class="btn" data-s="addchunk">+ Add chunk</button><button class="btn" data-s="gaddpage">${SPARK}AI card</button></div></div>`
       : '') +
     (p.chunks.length
-      ? `<div class="saddrow"><button class="btn" data-s="addchunk">+ Add chunk</button></div>`
+      ? `<div class="saddrow"><button class="btn" data-s="gaddpage" title="Add a card where Claude writes content for the whole page">${SPARK}AI card</button><button class="btn" data-s="addchunk">+ Add chunk</button></div>`
+      : '') +
+    (p.gens && p.gens.length
+      ? `<section class="spgens" aria-label="AI cards for this page">${gensHTML(p.gens, 'page')}</section>`
       : '') +
     `<ol class="slist${p.layout === 'columns' ? ' cols' : ''}">` +
     p.chunks
@@ -344,7 +349,8 @@ export function drawStruct(p) {
    <div class="sbody"><div class="stitle"><h2 contenteditable="plaintext-only" spellcheck="false" data-edit="title">${esc(c.title)}</h2></div>
     <p class="ssum" contenteditable="plaintext-only" data-edit="summary">${esc(c.summary)}</p>
     <div class="sgrid">${other.map(x => `<section class="scell"${x.type === 'cards' ? ` data-drop="${esc(x.name)}"` : ''}><h3>${esc(x.name)}</h3>${cell(c, x)}</section>`).join('')}</div>
-    <div class="srowacts"><button class="btn" data-s="expand">Expand</button>${cardsParts.length ? '<button class="btn" data-s="tocanvas" title="Add this chunk’s new ideas to the canvas">Add new ideas to canvas</button>' : ''}<button class="btn danger-o" data-s="del">Delete chunk</button></div>
+    ${gensHTML(c.gens, 'chunk')}
+    <div class="srowacts"><button class="btn" data-s="expand">Expand</button><button class="btn" data-s="gadd" title="Add a card where Claude writes content for this chunk">${SPARK}AI card</button>${cardsParts.length ? '<button class="btn" data-s="tocanvas" title="Add this chunk’s new ideas to the canvas">Add new ideas to canvas</button>' : ''}<button class="btn danger-o" data-s="del">Delete chunk</button></div>
    </div></li>`,
       )
       .join('') +
@@ -495,6 +501,9 @@ export function init() {
     const a = b.dataset.s,
       row = b.closest('[data-sid]'),
       c = row && p.chunks.find(x => x.id === row.dataset.sid);
+    const redraw = () => curPage() === p && drawStruct(p);
+    if (genAction(a, b, p, redraw)) return;
+    if (a === 'gaddpage') return addGen(p, null, redraw);
     if (a === 'rebuild') {
       snapshot();
       return buildStruct(p);
@@ -520,6 +529,7 @@ export function init() {
       return;
     }
     if (!c) return;
+    if (a === 'gadd') return addGen(p, c, redraw);
     if (a === 'expand') expandChunk(p, c);
     if (a === 'draw') illustrateChunk(p, c, b.dataset.part);
     if (a === 'upload') {
@@ -650,6 +660,10 @@ export function init() {
     if ($('#cardMenu') && !e.target.closest('#cardMenu,[data-s=cmore]')) closeCardMenu();
   });
   sv = $('#seriesView');
+  initGenInputs(curPage, () => {
+    const p = curPage();
+    if (p && p.chunks) drawStruct(p);
+  });
   sv.addEventListener('dragstart', e => {
     const t = e.target.closest('[data-card]');
     if (!t) return;

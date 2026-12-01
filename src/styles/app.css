@@ -2284,5 +2284,9 @@ kbd {
     transition: none;
   }
 }
-body.laying-out { cursor: progress; }
-body.laying-out #world { pointer-events: none; }
+body.laying-out {
+  cursor: progress;
+}
+body.laying-out #world {
+  pointer-events: none;
+}

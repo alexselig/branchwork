@@ -8,6 +8,7 @@ import { IC, S, undo, redo } from '../board/state.js';
 import { snapshot, restore, layout } from '../board/tree.js';
 import { chooseAnchors, render } from '../canvas/render.js';
 import { $, esc, uid } from '../core/dom.js';
+import { mdRender } from '../core/markdown.js';
 import { runLayout } from '../layout/optimizer.js';
 import { curPage } from '../pages/pages.js';
 import { iterateStruct } from '../pages/structured.js';
@@ -17,49 +18,7 @@ import { track } from '../ui/status.js';
 import { glideFit } from '../ui/topbar.js';
 
 let agentBusy = null;
-const mdEsc = t =>
-  esc(t)
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[^*])\*(?!\s)(.+?)\*/g, '$1<em>$2</em>');
-function mdRender(md) {
-  const out = [];
-  let list = null;
-  const flush = () => {
-    if (list) {
-      out.push(`<${list.t}>${list.items.map(i => `<li>${mdEsc(i)}</li>`).join('')}</${list.t}>`);
-      list = null;
-    }
-  };
-  String(md)
-    .split('\n')
-    .forEach(l => {
-      let m;
-      if ((m = l.match(/^(#{1,4})\s+(.*)/))) {
-        flush();
-        const h = Math.min(4, m[1].length + 1);
-        out.push(`<h${h}>${mdEsc(m[2])}</h${h}>`);
-      } else if ((m = l.match(/^\s*[-*•]\s+(.*)/))) {
-        if (!list || list.t !== 'ul') {
-          flush();
-          list = { t: 'ul', items: [] };
-        }
-        list.items.push(m[1]);
-      } else if ((m = l.match(/^\s*\d+[.)]\s+(.*)/))) {
-        if (!list || list.t !== 'ol') {
-          flush();
-          list = { t: 'ol', items: [] };
-        }
-        list.items.push(m[1]);
-      } else if (!l.trim()) {
-        flush();
-      } else {
-        flush();
-        out.push(`<p>${mdEsc(l)}</p>`);
-      }
-    });
-  flush();
-  return out.join('');
-}
+
 function boardContext() {
   const ok = Object.values(S.notes).filter(n => n.status === 'ok'),
     ref = {},
