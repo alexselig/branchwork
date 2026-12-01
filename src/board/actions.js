@@ -3,7 +3,7 @@
 import { prefetch, brainstorm, cancelPending } from '../ai/ideas.js';
 import { save } from './boards.js';
 import { kwLocal } from './keywords.js';
-import { tb, flipped, S, sel, setSel, editing, setEditing, loading, ideaP } from './state.js';
+import { tb, S, sel, setSel, editing, setEditing, loading, ideaP } from './state.js';
 import { snapshot, kids, tents, visTents, layout } from './tree.js';
 import { noteEl, fitSec } from '../canvas/notes.js';
 import { render, closeMenu } from '../canvas/render.js';
@@ -108,10 +108,6 @@ export function delNote(id) {
   render();
 }
 export function edit(id) {
-  if (flipped.has(id)) {
-    flipped.delete(id);
-    render();
-  }
   const el = noteEl(id);
   if (!el) return;
   const n = S.notes[id],

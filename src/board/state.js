@@ -30,10 +30,9 @@ export let notesEl;
 export let edgesEl;
 export let tb;
 export let menu;
-export let flipped;
+export let expanded;
 export let multi;
 export let selSec = null;
-export let flipAnim = null;
 export let S;
 export let sel = null;
 export let editing = null;
@@ -52,10 +51,6 @@ export let online = null;
 
 export function setSelSec(v) {
   return (selSec = v);
-}
-
-export function setFlipAnim(v) {
-  return (flipAnim = v);
 }
 
 export function setS(v) {
@@ -113,6 +108,6 @@ export function init() {
   edgesEl = $('#edges');
   tb = $('#tb');
   menu = $('#menu');
-  flipped = new Set();
+  expanded = new Set();
   multi = new Set();
 }

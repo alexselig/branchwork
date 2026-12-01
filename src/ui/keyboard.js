@@ -18,7 +18,7 @@ import {
 } from '../board/state.js';
 import { snapshot, restore, tents, visTents } from '../board/tree.js';
 import { linkMode, setLinkMode, selEdge, setSelEdge, unlink } from '../canvas/linking.js';
-import { toggleFlip } from '../canvas/notes.js';
+import { toggleDetails } from '../canvas/notes.js';
 import { render, groupSelected, closeMenu } from '../canvas/render.js';
 import { $ } from '../core/dom.js';
 
@@ -144,7 +144,7 @@ export function init() {
       return;
     }
     if (k === 'f' && !e.shiftKey) {
-      toggleFlip(n.id);
+      toggleDetails(n.id);
       return;
     }
     if (e.key === 'Tab') {

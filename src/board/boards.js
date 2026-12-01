@@ -6,7 +6,7 @@ import { modal, closeModal } from './attachments.js';
 import { kwLocal } from './keywords.js';
 import {
   KEY,
-  flipped,
+  expanded,
   multi,
   selSec,
   setSelSec,
@@ -119,7 +119,7 @@ export function resetUI() {
   setSelSec(null);
   setSelEdge(null);
   setFocusKw(null);
-  flipped.clear();
+  expanded.clear();
   setUndo([]);
   setRedo([]);
   updUndo();

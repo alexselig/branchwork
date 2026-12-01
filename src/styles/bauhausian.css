@@ -111,7 +111,7 @@ body {
 .pill,
 .pill button,
 .lnk,
-.flip,
+.xpand,
 .att,
 img.att,
 .gtag,
@@ -714,9 +714,9 @@ kbd {
   border: 2px solid var(--bauhaus-blue) !important;
   background: var(--surface) !important;
 }
-.flip {
-  background: var(--surface) !important;
-  border: var(--rule-region) !important;
+.note > .xpand {
+  background: var(--surface);
+  border: var(--rule-region);
 }
 #secs .sec {
   border-width: 2px !important;
@@ -1986,4 +1986,18 @@ body.on-series #foot .zoom {
 #seriesView .btn > svg {
   flex: none;
   margin-right: 6px;
+}
+.acts button.xpand {
+  width: 30px;
+  height: 22px;
+  border: 0;
+  background: none;
+}
+.note.expanded {
+  z-index: 6;
+}
+.note .details {
+  font-family: var(--font-sans);
+  text-transform: none;
+  letter-spacing: normal;
 }

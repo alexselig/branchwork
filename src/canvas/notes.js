@@ -1,21 +1,8 @@
-// Card and group markup: note HTML, group frames and sizes, card flipping and line curves.
+// Card and group markup: note HTML, group frames and sizes, expandable details and line curves.
 
 import { attHTML } from '../board/attachments.js';
 import { save } from '../board/boards.js';
-import {
-  IC,
-  notesEl,
-  edgesEl,
-  flipped,
-  multi,
-  selSec,
-  flipAnim,
-  setFlipAnim,
-  S,
-  sel,
-  focusKw,
-  loading,
-} from '../board/state.js';
+import { IC, notesEl, edgesEl, expanded, multi, selSec, S, sel, focusKw, loading } from '../board/state.js';
 import { snapshot, tents, visTents, path } from '../board/tree.js';
 import { secFrame, secColor, noteColor, chipColor } from './colors.js';
 import { render } from './render.js';
@@ -44,26 +31,23 @@ export function noteHTML(n) {
     (!n.root
       ? '<button class="chip add" data-act="addkw" aria-label="Add keyword" title="Add keyword">+</button>'
       : '');
-  const fl = flipped.has(n.id),
-    FLIP = `<button class="flip" data-act="flip" aria-label="${fl ? 'Show front' : 'Show keywords and details'}" title="${fl ? 'Show front' : 'Keywords and details'} (F)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5"/></svg></button>`;
+  const open = expanded.has(n.id),
+    DETAILS = `<button class="xpand" data-act="details" aria-expanded="${open}" aria-label="${open ? 'Hide details' : 'Show details'}" title="${open ? 'Hide details' : 'Details'} (F)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="${open ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'}"/></svg></button>`;
   let pill = '';
   if (L && L.k === 'wait') {
     const el = (Date.now() - L.t0) / 1000;
     pill = `<div class="pill"><i class="ring" style="--d:${L.d / 1000}s;--e:-${el.toFixed(2)}s"></i>Ideas in ${Math.max(1, Math.ceil(L.d / 1000 - el))}s<button data-act="now">Show now</button></div>`;
   } else if (L) pill = '<div class="pill"><i class="dots"></i>Brainstorming…</div>';
   return (
-    `<div class="note${tent ? ' tent' : ''}${n.root ? ' root' : ''}${isSel ? ' sel' : ''}${n.cat ? ' cat' : ''}${multi.has(n.id) ? ' msel' : ''}${n._born ? ' grow' : ''}${autoRun && autoRun.busy.has(n.id) ? ' busy' : ''}${dim ? ' dim' : ''}${fl ? ' flipped' : ''}${flipAnim === n.id ? ' flipanim' : ''}" data-id="${n.id}" style="--c:${col};left:${n.x.toFixed(1)}px;top:${n.y.toFixed(1)}px">` +
+    `<div class="note${tent ? ' tent' : ''}${n.root ? ' root' : ''}${isSel ? ' sel' : ''}${n.cat ? ' cat' : ''}${multi.has(n.id) ? ' msel' : ''}${n._born ? ' grow' : ''}${autoRun && autoRun.busy.has(n.id) ? ' busy' : ''}${dim ? ' dim' : ''}${open ? ' expanded' : ''}" data-id="${n.id}" style="--c:${col};left:${n.x.toFixed(1)}px;top:${n.y.toFixed(1)}px${open && collapsedH.has(n.id) ? `;transform:translate(-50%,-${collapsedH.get(n.id) / 2}px)` : ''}">` +
     (num && num < 10 ? `<span class="num">${num}</span>` : '') +
-    FLIP +
-    (fl
-      ? backHTML(n, chips)
-      : `<div class="txt">${esc(n.text)}</div>` +
-        (n.att.length ? `<div class="atts">${n.att.map(attHTML).join('')}</div>` : '') +
-        '') +
+    `<div class="txt">${esc(n.text)}</div>` +
+    (n.att.length ? `<div class="atts">${n.att.map(attHTML).join('')}</div>` : '') +
+    (open ? detailsHTML(n, chips) : '') +
     (tent
-      ? `<div class="acts"><button class="ok" data-act="ok" aria-label="Keep idea" title="Keep (Y)">${IC.ok}</button><button class="no" data-act="no" aria-label="Dismiss idea" title="Dismiss (N)">${IC.no}</button></div>`
-      : '') +
-    (isSel && !tent && !fl
+      ? `<div class="acts"><button class="ok" data-act="ok" aria-label="Keep idea" title="Keep (Y)">${IC.ok}</button>${DETAILS}<button class="no" data-act="no" aria-label="Dismiss idea" title="Dismiss (N)">${IC.no}</button></div>`
+      : DETAILS) +
+    (isSel && !tent
       ? `<button class="lnk" data-act="lnk" aria-label="Link to another card" title="Drag to another card to link it">${'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>'}</button>`
       : '') +
     (hid
@@ -137,7 +121,8 @@ export function ungroup(n) {
   save();
   render();
 }
-function backHTML(n, chips) {
+// The expanded section of a card: keywords, what it builds on, and the context Claude used.
+function detailsHTML(n, chips) {
   const p = path(n),
     atts = p.flatMap(x => x.att.map(a => ({ a, on: x }))),
     rej = (S.rejected[n.id] || []).length;
@@ -150,7 +135,7 @@ function backHTML(n, chips) {
           ? 'Chart: ' + (a.title || a.rows.map(r => r.label).join(', '))
           : 'File: ' + a.name;
   return (
-    `<div class="back"><div class="bt">${esc(n.text)}</div>` +
+    `<div class="details">` +
     (n.root ? '' : `<h4>Keywords</h4><div class="chips">${chips}</div>`) +
     (p.length > 1
       ? `<h4>Builds on</h4><p>${p
@@ -164,11 +149,16 @@ function backHTML(n, chips) {
     `<h4>Also used</h4><p>${S.topic ? 'Board topic “' + esc(S.topic) + '”' : 'Board topic'}${S.brief ? ' and brief' : ''}${rej ? ` · avoids ${rej} dismissed idea${rej > 1 ? 's' : ''}` : ''}</p></div>`
   );
 }
-export function toggleFlip(id) {
-  flipped.has(id) ? flipped.delete(id) : flipped.add(id);
-  setFlipAnim(id);
+// Collapsed heights of expanded cards, so an expanded card keeps its top edge and grows downward.
+const collapsedH = new Map();
+export function toggleDetails(id) {
+  if (expanded.has(id)) expanded.delete(id);
+  else {
+    const el = noteEl(id);
+    if (el) collapsedH.set(id, el.offsetHeight);
+    expanded.add(id);
+  }
   render();
-  setFlipAnim(null);
 }
 export function curve(p, c) {
   const dx = c.x - p.x,

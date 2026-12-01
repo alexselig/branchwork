@@ -790,11 +790,6 @@ body.linking .note {
   letter-spacing: 0.02em;
   opacity: 0.65;
 }
-@media (prefers-reduced-motion: reduce) {
-  .flipanim {
-    animation: none;
-  }
-}
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -872,75 +867,20 @@ body.linking .note {
   font-size: 12px;
   font-weight: 700;
 }
-.flip {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 28px;
-  height: 28px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.6);
-  color: #1d1d1f;
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-.note:hover .flip,
-.note.sel .flip,
-.note.flipped .flip,
-.flip:focus-visible {
-  opacity: 1;
-}
-.tent .flip {
-  background: var(--panel);
-  color: var(--ink);
-}
-.note.flipped {
-  background: color-mix(in srgb, var(--c) 55%, #fff);
-  font-size: calc(var(--nfs, 15) * 0.87px);
-  font-weight: 500;
-  line-height: 1.35;
-  padding: 12px 14px 14px;
-}
-.note.tent.flipped {
-  background: color-mix(in srgb, var(--c) 30%, var(--bg));
-}
-.note.root.flipped {
-  font-size: calc(var(--nfs, 15) * 0.87px);
-}
-.flipanim {
-  animation: flipin 0.28s ease-out;
-}
-@keyframes flipin {
-  from {
-    transform: translate(-50%, -50%) perspective(600px) rotateY(90deg);
-  }
-}
-.back .bt {
-  font-weight: 700;
-  font-size: 1em;
-  padding-right: 30px;
-  margin-bottom: 8px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.back h4 {
+.details h4 {
   margin: 9px 0 4px;
   font-size: 11px;
   font-weight: 700;
   opacity: 0.6;
 }
-.back .chips {
+.details .chips {
   margin-top: 0;
 }
-.back p {
+.details p {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.back ul {
+.details ul {
   margin: 0;
   padding-left: 16px;
 }
@@ -1053,11 +993,13 @@ body.linking .note {
   display: grid;
   place-items: center;
 }
+/* Keep on the far left, dismiss on the far right, details in between: hard to hit the wrong one. */
 .acts {
   display: flex;
   gap: 6px;
-  justify-content: flex-end;
-  margin: 10px -4px -6px 0;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px -6px -6px;
 }
 .acts button {
   width: 34px;
@@ -2289,4 +2231,50 @@ body.laying-out {
 }
 body.laying-out #world {
   pointer-events: none;
+}
+
+/* Details: an expand button that grows the card to show keywords and context */
+.xpand {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+.note > .xpand {
+  position: absolute;
+  left: 50%;
+  bottom: -11px;
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity 0.12s;
+  z-index: 2;
+}
+.note:hover > .xpand,
+.note.sel > .xpand,
+.note.expanded > .xpand,
+.note > .xpand:focus-visible {
+  opacity: 1;
+}
+.acts .xpand {
+  opacity: 0.55;
+}
+.acts .xpand:hover,
+.note.expanded .acts .xpand {
+  opacity: 1;
+}
+.details {
+  margin-top: 10px;
+  padding-top: 6px;
+  border-top: 1px dashed currentColor;
+  font-size: calc(var(--nfs, 15) * 0.8px);
+  font-weight: 500;
+  line-height: 1.35;
+}
+.details h4:first-child {
+  margin-top: 2px;
 }

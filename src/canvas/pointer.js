@@ -26,7 +26,7 @@ import {
 import { snapStr, snapshot, tents, visTents, layout } from '../board/tree.js';
 import { addKw } from '../brief/brief.js';
 import { linkMode, setLinkMode, linkDrag, setLinkDrag, selEdge, setSelEdge, linkCards } from './linking.js';
-import { noteEl, secOf, fitSec, renderSecs, ungroup, toggleFlip } from './notes.js';
+import { noteEl, secOf, fitSec, renderSecs, ungroup, toggleDetails } from './notes.js';
 import { drawEdges, render, placeMtb, placeTb, closeMenu } from './render.js';
 import { applyView, zoomAt, toWorld } from './view.js';
 import { $ } from '../core/dom.js';
@@ -290,7 +290,7 @@ export function init() {
       save();
       render();
     } else if (act === 'addkw') addKw(n);
-    else if (act === 'flip') toggleFlip(id);
+    else if (act === 'details') toggleDetails(id);
     else if (act === 'ungroup') ungroup(n);
     else if (e.target.closest('.chip[data-kw]') && !b) {
       const k = e.target.closest('.chip').dataset.kw;
