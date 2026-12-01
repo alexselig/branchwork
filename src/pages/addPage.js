@@ -19,15 +19,15 @@ export function addPageDialog() {
   modal(`<h2>Add page</h2><p>Start a blank page, or describe the page and Claude will structure your canvas into it.</p>
  <div class="apchoice" role="radiogroup" aria-label="Page type"><button class="btn on" data-ap="prompt" role="radio" aria-checked="true">From a prompt</button><button class="btn" data-ap="blank" role="radio" aria-checked="false">Blank page</button></div>
  <div id="apPrompt"><label class="field">What should the page be?<textarea id="apText" rows="3" placeholder="e.g. a page with seven columns of series, each mapped out in grouped chunks"></textarea></label>
- <div class="apsugg"><span>Suggestions</span><div id="apSugg"><span class="sdash">Thinking of suggestions…</span></div></div></div>
+ <div class="apsugg"><span>Suggestions</span><div id="apSugg" aria-busy="true"><div class="apload" role="status"><span class="spinner" aria-hidden="true"></span><span class="vh">Loading suggested prompts</span></div></div></div></div>
  <div id="apBlank" hidden><label class="field">Page name<input id="apName" maxlength="40" value="New page"></label><label class="field">Parts in each chunk<textarea id="apParts" rows="3">${esc(DEFAULT_PARTS)}</textarea></label><label class="field">Layout<select id="apLayout" class="apsel"><option value="rows">Rows</option><option value="columns">Columns</option></select></label></div>
  <div class="row"><button class="btn" data-ap="x">Cancel</button><button class="btn pri" data-ap="go">Create page</button></div>`);
   let mode = 'prompt';
   const drawSugg = list => {
-    $('#apSugg') &&
-      ($('#apSugg').innerHTML = list
-        .map(t => `<button class="apsg" data-sg="${esc(t)}">${esc(t)}</button>`)
-        .join(''));
+    const box = $('#apSugg');
+    if (!box) return;
+    box.removeAttribute('aria-busy');
+    box.innerHTML = list.map(t => `<button class="apsg" data-sg="${esc(t)}">${esc(t)}</button>`).join('');
   };
   (async () => {
     const smp = await sampler();
