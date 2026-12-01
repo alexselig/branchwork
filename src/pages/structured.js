@@ -140,7 +140,9 @@ export function applyChunks(p, j, cr) {
     });
   return true;
 }
-export async function askAI(p, prompt, label, tier) {
+// The chunk Claude is working on, so its row can show its own loading state: { pid, cid, what }.
+let busyWork = null;
+export async function askAI(p, prompt, label, tier, work) {
   const smp = await sampler();
   if (!smp) {
     toast('Structured pages need Claude. ' + capF(needClaude()) + '.');
@@ -148,6 +150,7 @@ export async function askAI(p, prompt, label, tier) {
   }
   const model = S.model || 'claude-haiku-5-5';
   p.busy = label;
+  busyWork = work ? { pid: p.id, ...work } : null;
   drawStruct(p);
   try {
     const r = await smp(prompt, {
@@ -160,8 +163,9 @@ export async function askAI(p, prompt, label, tier) {
         'default',
       cache: false,
       onText: ({ text }) => {
-        const s = $('#seriesView .sbusy small');
-        if (s) s.textContent = text.length + ' characters';
+        document
+          .querySelectorAll('#seriesView .sbusy small, #seriesView .wcount')
+          .forEach(s => (s.textContent = text.length.toLocaleString() + ' characters'));
       },
     });
     track(true);
@@ -176,6 +180,7 @@ export async function askAI(p, prompt, label, tier) {
     return null;
   } finally {
     p.busy = null;
+    busyWork = null;
   }
 }
 export const pj = t => {
@@ -258,6 +263,8 @@ ${chunkText({ chunks: [c], parts: p.parts }, cr)}
 Expand this chunk: add more depth to each part without repeating what is there (2 to 4 more points per points part, 3 to 5 new idea cards per cards part, a richer paragraph for text parts). Keep its existing card refs.
 Answer with only this JSON: {"chunks":[{"title":${JSON.stringify(c.title)},"summary":"...","parts":{${partsSpec(p)}}}]}`,
     'Expanding “' + c.title + '”…',
+    undefined,
+    { cid: c.id, what: 'expand' },
   );
   const j = pj(t),
     nc = j && Array.isArray(j.chunks) && j.chunks[0];
@@ -296,6 +303,7 @@ async function illustrateChunk(p, c, part) {
 Return only one SVG element with viewBox="0 0 320 220". Style: flat Bauhaus geometry built from a few bold circles, rectangles, triangles and thick lines that suggest the subject. Fill the frame with a background rectangle. Use only these colors: #ed6c47 #1b6fa8 #f2b33d #141414 #ffffff #f5f3ee. No text, no gradients, no scripts, no images, no external links.`,
     'Drawing “' + c.title + '”…',
     'default',
+    { cid: c.id, what: 'draw' },
   );
   const url = t && cleanSvg(t);
   if (url) {
@@ -342,17 +350,18 @@ export function drawStruct(p) {
       : '') +
     `<ol class="slist${p.layout === 'columns' ? ' cols' : ''}">` +
     p.chunks
-      .map(
-        (c, i) => `<li class="srow${imgPart ? '' : ' noimg'}" data-sid="${c.id}">
-   ${imgPart ? `<div class="simg">${c.parts[imgPart.name] ? `<img src="${esc(c.parts[imgPart.name])}" alt="${esc(imgPart.name)} for ${esc(c.title)}">` : `<button class="sdraw" data-s="draw" data-part="${esc(imgPart.name)}">Draw ${esc(imgPart.name.toLowerCase())}</button>`}<div class="simgacts">${c.parts[imgPart.name] ? `<button data-s="draw" data-part="${esc(imgPart.name)}">Redraw</button>` : ''}<button data-s="upload" data-part="${esc(imgPart.name)}">Upload</button></div></div>` : ''}
+      .map((c, i) => {
+        const w = busyWork && busyWork.pid === p.id && busyWork.cid === c.id ? busyWork.what : null;
+        return `<li class="srow${imgPart ? '' : ' noimg'}${w ? ' working' : ''}" data-sid="${c.id}"${w ? ' aria-busy="true"' : ''}>
+   ${imgPart ? `<div class="simg">${w === 'draw' ? `<div class="simgload" role="status"><span class="spinner" aria-hidden="true"></span><span>Drawing…</span></div>` : ''}${c.parts[imgPart.name] ? `<img src="${esc(c.parts[imgPart.name])}" alt="${esc(imgPart.name)} for ${esc(c.title)}">` : `<button class="sdraw" data-s="draw" data-part="${esc(imgPart.name)}">Draw ${esc(imgPart.name.toLowerCase())}</button>`}<div class="simgacts">${c.parts[imgPart.name] ? `<button data-s="draw" data-part="${esc(imgPart.name)}">Redraw</button>` : ''}<button data-s="upload" data-part="${esc(imgPart.name)}">Upload</button></div></div>` : ''}
    <div class="snum">${String(i + 1).padStart(2, '0')}</div>
    <div class="sbody"><div class="stitle"><h2 contenteditable="plaintext-only" spellcheck="false" data-edit="title">${esc(c.title)}</h2></div>
     <p class="ssum" contenteditable="plaintext-only" data-edit="summary">${esc(c.summary)}</p>
     <div class="sgrid">${other.map(x => `<section class="scell"${x.type === 'cards' ? ` data-drop="${esc(x.name)}"` : ''}><h3>${esc(x.name)}</h3>${cell(c, x)}</section>`).join('')}</div>
     ${gensHTML(c.gens, 'chunk')}
-    <div class="srowacts"><button class="btn" data-s="expand">Expand</button><button class="btn" data-s="gadd" title="Add a card where Claude writes content for this chunk">${SPARK}AI card</button>${cardsParts.length ? '<button class="btn" data-s="tocanvas" title="Add this chunk’s new ideas to the canvas">Add new ideas to canvas</button>' : ''}<button class="btn danger-o" data-s="del">Delete chunk</button></div>
-   </div></li>`,
-      )
+    <div class="srowacts">${w === 'expand' ? `<button class="btn working" disabled><span class="spinner sm" aria-hidden="true"></span>Expanding…<small class="wcount" role="status"></small></button>` : '<button class="btn" data-s="expand">Expand</button>'}<button class="btn" data-s="gadd" title="Add a card where Claude writes content for this chunk">${SPARK}AI card</button>${cardsParts.length ? '<button class="btn" data-s="tocanvas" title="Add this chunk’s new ideas to the canvas">Add new ideas to canvas</button>' : ''}<button class="btn danger-o" data-s="del">Delete chunk</button></div>
+   </div></li>`;
+      })
       .join('') +
     `</ol>` +
     (p.chunks.length && cardsParts.length

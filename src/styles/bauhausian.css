@@ -2021,3 +2021,65 @@ body.on-series #foot .zoom {
   min-height: 132px;
   border: 1px dashed var(--line-strong);
 }
+.spinner.sm {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+}
+/* A chunk Claude is expanding or drawing */
+.btn.working {
+  gap: 8px;
+  cursor: progress;
+  opacity: 1;
+  background: var(--blue-soft);
+  border-color: var(--bauhaus-blue);
+  color: var(--ink);
+}
+.btn.working .wcount {
+  font: 400 11px var(--font-mono);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--ink-muted);
+}
+.btn.working .wcount:empty {
+  display: none;
+}
+.srow.working .sgrid,
+.srow.working .ssum {
+  opacity: 0.55;
+  transition: opacity 0.2s;
+}
+.simgload {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  background: color-mix(in srgb, var(--surface-alt) 82%, transparent);
+  font: 700 11px/1 var(--font-display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.srow.working .simgacts,
+.srow.working .sdraw {
+  visibility: hidden;
+}
+/* "New" tag on a suggested idea: on its own line above the text */
+.stopic.new {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  row-gap: 4px;
+}
+.stopic.new b {
+  flex-basis: 100%;
+}
+/* Spinners inside buttons keep their size */
+.spinner {
+  flex: none;
+}
+.btn.working {
+  display: inline-flex;
+  align-items: center;
+}

@@ -1,57 +1,5 @@
 import { test, expect } from '@playwright/test';
-
-// A board with one structured page and one chunk, seeded into browser storage.
-const seed = () => {
-  if (sessionStorage.getItem('seeded')) return;
-  sessionStorage.setItem('seeded', '1');
-  const id = 'b1';
-  const board = {
-    topic: 'Cat scratching post',
-    brief: 'Ideas for a cat scratching post product line.',
-    notes: {
-      root: {
-        id: 'root',
-        x: 0,
-        y: 0,
-        text: 'Cat scratching post',
-        parent: null,
-        status: 'ok',
-        root: true,
-        att: [],
-        kw: [],
-      },
-    },
-    rejected: {},
-    sections: [],
-    page: 'pg1',
-    pages: [
-      {
-        id: 'pg1',
-        kind: 'structured',
-        name: 'Video series',
-        layout: 'rows',
-        count: '7 to 10',
-        instr: '',
-        parts: [{ name: 'Core points', type: 'points' }],
-        chunks: [
-          {
-            id: 'c1',
-            title: 'Why cats scratch',
-            summary: 'Scratching is natural.',
-            parts: { 'Core points': ['Claws', 'Scent'] },
-          },
-        ],
-      },
-    ],
-  };
-  localStorage.setItem(
-    'brainstorm-mapper-boards',
-    JSON.stringify([{ id, topic: board.topic, at: Date.now() }]),
-  );
-  localStorage.setItem('brainstorm-mapper-current', JSON.stringify(id));
-  localStorage.setItem('brainstorm-mapper-board-' + id, JSON.stringify(board));
-  localStorage.setItem('branchwork-anthropic-key', 'good-key');
-};
+import { seedPage } from './mocks.js';
 
 const MD = '## Hook\nYour cat is not being naughty.\n\n- **Claws** need upkeep\n- Scent marks territory';
 
@@ -71,7 +19,7 @@ test('an AI card writes content for a chunk and for the page', async ({ page }) 
         ev('message_stop', {}),
     });
   });
-  await page.addInitScript(seed);
+  await page.addInitScript(seedPage);
   await page.goto('http://localhost:4173/');
   await expect(page.locator('#seriesView h1')).toHaveText('Video series');
 
